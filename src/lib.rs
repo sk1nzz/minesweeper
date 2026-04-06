@@ -1,12 +1,12 @@
 use rand::prelude::*;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct BoardSize {
     pub width: usize,
     pub height: usize,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct Coords {
     pub x: usize,
     pub y: usize,
@@ -15,10 +15,10 @@ pub struct Coords {
 pub struct Minesweeper {
     pub board: Vec<Vec<MinesweeperCell>>,
     size: BoardSize,
-    mines_count: u32,
-    flagged_count: u32,
+    pub mines_count: u32,
+    pub flagged_count: u32,
     is_filled: bool,
-    game_over: bool,
+    pub game_over: bool,
 }
 
 impl Minesweeper {
@@ -40,7 +40,7 @@ impl Minesweeper {
             let rx = rng.random_range(0..self.size.width);
             let ry = rng.random_range(0..self.size.height);
 
-            if !(rx == avoid_coords.x && ry == avoid_coords.y) {
+            if !(rx == avoid_coords.x && ry == avoid_coords.y) && !self.board[ry][rx].is_bomb {
                 break Coords { x: rx, y: ry };
             }
         }
@@ -85,21 +85,60 @@ impl Minesweeper {
         }
     }
 
+    fn flood_reveal(&mut self, coords: Coords) {
+        let mut stack = vec![coords];
+
+        while !stack.is_empty() {
+            let c = stack.pop().unwrap();
+            let cell = &mut self.board[c.y][c.x];
+            cell.is_revealed = true;
+            if cell.mines_nearby == 0 {
+                for nc in self.get_nearby_coords(c) {
+                    if !self.board[nc.y][nc.x].is_revealed {
+                        stack.push(nc);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn chord(&mut self, c: Coords) {
+        let cell = &self.board[c.y][c.x];
+        if !cell.is_revealed {
+            return;
+        }
+        let mut flag_count = 0;
+        let nearby = self.get_nearby_coords(c);
+        for nc in &nearby {
+            if self.board[nc.y][nc.x].is_flagged {
+                flag_count += 1;
+            }
+        }
+        if flag_count == cell.mines_nearby {
+            for nc in &nearby {
+                if !self.board[nc.y][nc.x].is_flagged {
+                    self.reveal(*nc);
+                }
+            }
+        }
+    }
+
     pub fn reveal(&mut self, coords: Coords) {
         if !self.is_filled {
             self.fill_bombs(coords);
         }
+        if self.game_over {
+            return;
+        }
 
         let cell = &mut self.board[coords.y][coords.x];
-
-        cell.is_revealed = true;
 
         if cell.is_bomb {
             self.game_over = true;
         } else if cell.mines_nearby == 0 {
-            for c in self.get_nearby_coords(coords) {
-                self.reveal(c);
-            }
+            self.flood_reveal(coords);
+        } else {
+            cell.is_revealed = true;
         }
     }
 
