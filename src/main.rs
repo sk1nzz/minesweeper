@@ -1,8 +1,8 @@
 use iced::{
     Font,
-    widget::{Button, Column, Row, button, column, row, text, text_input},
+    widget::{Button, Column, MouseArea, Row, button, column, mouse_area, row, text, text_input},
 };
-use iced_test::{Minesweeper, MinesweeperCell};
+use iced_test::{BoardSize, Coords, Minesweeper, MinesweeperCell};
 
 pub fn main() -> iced::Result {
     iced::run(Game::update, Game::view)
@@ -16,12 +16,14 @@ struct Game {
     mines: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 enum Message {
     SetWidth(String),
     SetHeight(String),
     SetMines(String),
     StartGame,
+    Reveal(Coords),
+    Flag(Coords),
 }
 
 impl Game {
@@ -34,18 +36,29 @@ impl Game {
                 let w: usize = self.width.parse().unwrap();
                 let h: usize = self.height.parse().unwrap();
                 let mines: u32 = self.mines.parse().unwrap();
-                let game = Minesweeper::new(w, h, mines);
+                let game = Minesweeper::new(
+                    BoardSize {
+                        width: w,
+                        height: h,
+                    },
+                    mines,
+                );
                 self.game = Some(game);
             }
+            Message::Reveal(coords) => self.game.as_mut().unwrap().reveal(coords),
+            Message::Flag(coords) => self.game.as_mut().unwrap().toggle_flag(coords),
         }
     }
 
     fn view(&self) -> Column<'_, Message> {
         if let Some(game) = &self.game {
-            column(game.board.iter().map(|_row| {
-                row(_row.iter().map(|cell| game_cell(cell).into()))
-                    .spacing(5)
-                    .into()
+            column(game.board.iter().enumerate().map(|(y, _row)| {
+                row(_row
+                    .iter()
+                    .enumerate()
+                    .map(|(x, cell)| game_cell(Coords { x, y }, cell).into()))
+                .spacing(5)
+                .into()
             }))
             .spacing(5)
         } else {
@@ -60,14 +73,17 @@ impl Game {
     }
 }
 
-fn game_cell(cell: &MinesweeperCell) -> Button<'_, Message> {
-    if cell.is_revealed {
-        button(text(cell.mines_nearby))
-    } else if cell.is_flagged {
-        button("🚩")
-    } else {
-        button("")
-    }
-    .height(30)
-    .width(30)
+fn game_cell(coords: Coords, cell: &MinesweeperCell) -> MouseArea<'_, Message> {
+    mouse_area(
+        if cell.is_revealed {
+            button(text(cell.mines_nearby))
+        } else if cell.is_flagged {
+            button("🚩")
+        } else {
+            button("").on_press(Message::Reveal(coords))
+        }
+        .height(30)
+        .width(30),
+    )
+    .on_right_press(Message::Flag(coords))
 }
