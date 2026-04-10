@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use rand::prelude::*;
 
 #[derive(Debug, Clone, Copy)]
@@ -14,22 +16,32 @@ pub struct Coords {
 
 pub struct Minesweeper {
     pub board: Vec<Vec<MinesweeperCell>>,
+    pub game_state: GameState,
     size: BoardSize,
     pub mines_count: u32,
     pub flagged_count: u32,
-    is_filled: bool,
-    pub game_over: bool,
+    pub revealed_count: u32,
+}
+
+pub enum GameState {
+    NotFilled,
+    Playing,
+    GameOver,
+    Finished,
 }
 
 impl Minesweeper {
     pub fn new(size: BoardSize, mines: u32) -> Self {
+        if size.width * size.height < mines as usize {
+            panic!("More mines than cells!");
+        }
         Self {
             board: vec![vec![MinesweeperCell::default(); size.width]; size.height],
+            game_state: GameState::NotFilled,
             size: size,
             mines_count: mines,
             flagged_count: 0,
-            is_filled: false,
-            game_over: false,
+            revealed_count: 0,
         }
     }
 
@@ -74,7 +86,7 @@ impl Minesweeper {
     }
 
     fn fill_bombs(&mut self, init_coords: Coords) {
-        self.is_filled = true;
+        self.game_state = GameState::Playing;
         for _ in 0..self.mines_count {
             let rand_coords = self.get_random_safe_coords(init_coords);
 
@@ -85,17 +97,18 @@ impl Minesweeper {
         }
     }
 
-    fn flood_reveal(&mut self, coords: Coords) {
-        let mut stack = vec![coords];
+    fn flood_reveal(&mut self, c: Coords) {
+        self._reveal(c);
+        let mut queue = VecDeque::from([c]);
 
-        while !stack.is_empty() {
-            let c = stack.pop().unwrap();
-            let cell = &mut self.board[c.y][c.x];
-            cell.is_revealed = true;
+        while !queue.is_empty() {
+            let qc = queue.pop_front().unwrap();
+            let cell = &self.board[qc.y][qc.x];
             if cell.mines_nearby == 0 {
-                for nc in self.get_nearby_coords(c) {
+                for nc in self.get_nearby_coords(qc) {
                     if !self.board[nc.y][nc.x].is_revealed {
-                        stack.push(nc);
+                        self._reveal(nc);
+                        queue.push_back(nc);
                     }
                 }
             }
@@ -123,22 +136,35 @@ impl Minesweeper {
         }
     }
 
-    pub fn reveal(&mut self, coords: Coords) {
-        if !self.is_filled {
-            self.fill_bombs(coords);
-        }
-        if self.game_over {
-            return;
+    fn _reveal(&mut self, c: Coords) {
+        let cell = &mut self.board[c.y][c.x];
+        self.revealed_count += 1;
+        cell.is_revealed = true;
+    }
+
+    pub fn reveal(&mut self, c: Coords) {
+        match self.game_state {
+            GameState::NotFilled => self.fill_bombs(c),
+            GameState::GameOver | GameState::Finished => return,
+            _ => (),
         }
 
-        let cell = &mut self.board[coords.y][coords.x];
+        let cell = &mut self.board[c.y][c.x];
 
         if cell.is_bomb {
-            self.game_over = true;
-        } else if cell.mines_nearby == 0 {
-            self.flood_reveal(coords);
-        } else {
-            cell.is_revealed = true;
+            self.game_state = GameState::GameOver;
+        } else if !cell.is_revealed {
+            if cell.mines_nearby == 0 {
+                self.flood_reveal(c);
+            } else {
+                self._reveal(c);
+            }
+
+            if (self.size.height * self.size.width) as i32 - self.revealed_count as i32
+                == self.mines_count as i32
+            {
+                self.game_state = GameState::Finished;
+            }
         }
     }
 

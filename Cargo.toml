@@ -5,4 +5,5 @@ edition = "2024"
 
 [dependencies]
 iced = "0.14.0"
+iced_aw = { version = "0.13.1", features = ["number_input"] }
 rand = "0.10.0"

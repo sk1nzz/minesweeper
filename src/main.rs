@@ -1,139 +1,92 @@
-use iced::{
-    Alignment, Element, Length,
-    widget::{
-        Column, Container, MouseArea, button, column, container, mouse_area, row, space, text,
-        text_input,
-    },
-};
-use minesweeper::{BoardSize, Coords, Minesweeper, MinesweeperCell};
+use iced::Element;
+use minesweeper::{BoardSize, Minesweeper};
+use start_screen::Difficulty;
+
+mod game_screen;
+mod start_screen;
 
 pub fn main() -> iced::Result {
     iced::run(Game::update, Game::view)
 }
 
-#[derive(Default)]
-struct Game {
-    game: Option<Minesweeper>,
-    width: String,
-    height: String,
-    mines: String,
+enum Game {
+    StartScreen(start_screen::StartScreen),
+    GameScreen(game_screen::GameScreen),
 }
 
 #[derive(Clone)]
 enum Message {
-    SetWidth(String),
-    SetHeight(String),
-    SetMines(String),
-    StartGame,
-    Reveal(Coords),
-    Flag(Coords),
-    Chord(Coords),
-    Reset,
+    StartScreen(start_screen::Message),
+    GameScreen(game_screen::Message),
 }
 
 impl Game {
     fn update(&mut self, message: Message) {
         match message {
-            Message::SetWidth(w) => self.width = w,
-            Message::SetHeight(h) => self.height = h,
-            Message::SetMines(mines) => self.mines = mines,
-            Message::StartGame => {
-                let w: usize = self.width.parse().unwrap();
-                let h: usize = self.height.parse().unwrap();
-                let mines: u32 = self.mines.parse().unwrap();
-                let game = Minesweeper::new(
-                    BoardSize {
-                        width: w,
-                        height: h,
-                    },
-                    mines,
-                );
-                self.game = Some(game);
+            Message::StartScreen(msg) => self.update_start_screen(msg),
+            Message::GameScreen(msg) => self.update_game_screen(msg),
+        }
+    }
+
+    fn update_start_screen(&mut self, message: start_screen::Message) {
+        if let Self::StartScreen(start_scr_state) = self {
+            if let start_screen::Message::StartGame = message {
+                if let Some(difficulty) = start_scr_state.difficulty {
+                    let size = match difficulty {
+                        Difficulty::Easy => BoardSize {
+                            width: 10,
+                            height: 10,
+                        },
+                        Difficulty::Medium => BoardSize {
+                            width: 20,
+                            height: 20,
+                        },
+                        Difficulty::Hard => BoardSize {
+                            width: 40,
+                            height: 20,
+                        },
+                        Difficulty::Custom => BoardSize {
+                            width: start_scr_state.custom_w,
+                            height: start_scr_state.custom_h,
+                        },
+                    };
+
+                    let mines = match difficulty {
+                        Difficulty::Easy => 20,
+                        Difficulty::Medium => 80,
+                        Difficulty::Hard => 150,
+                        Difficulty::Custom => start_scr_state.custom_mines,
+                    };
+
+                    *self = Self::GameScreen(game_screen::GameScreen {
+                        game: Minesweeper::new(size, mines),
+                    });
+                }
+            } else {
+                start_scr_state.update(message);
             }
-            Message::Chord(coords) => self.game.as_mut().unwrap().chord(coords),
-            Message::Reveal(coords) => self.game.as_mut().unwrap().reveal(coords),
-            Message::Flag(coords) => self.game.as_mut().unwrap().toggle_flag(coords),
-            Message::Reset => self.game = None,
+        }
+    }
+
+    fn update_game_screen(&mut self, message: game_screen::Message) {
+        if let Self::GameScreen(game_scr_state) = self {
+            match message {
+                game_screen::Message::Reset => *self = Self::default(),
+                _ => game_scr_state.update(message),
+            }
         }
     }
 
     fn view(&self) -> Element<'_, Message> {
-        if let Some(game) = &self.game {
-            Game::game_view(game).into()
-        } else {
-            self.start_view().into()
+        match self {
+            Self::StartScreen(screen) => screen.view().map(Message::StartScreen),
+            Self::GameScreen(screen) => screen.view().map(Message::GameScreen),
         }
     }
+}
 
-    fn game_view(game: &Minesweeper) -> Column<'_, Message> {
-        column![
-            row![
-                text(format!("🚩 {}", game.mines_count - game.flagged_count)),
-                space().width(Length::Fill),
-                button("Сброс")
-                    .style(button::subtle)
-                    .on_press(Message::Reset)
-            ],
-            column(game.board.iter().enumerate().map(|(y, _row)| {
-                row(_row
-                    .iter()
-                    .enumerate()
-                    .map(|(x, cell)| Game::game_cell(Coords { x, y }, cell, game.game_over).into()))
-                .spacing(5)
-                .into()
-            }))
-            .spacing(5)
-        ]
-        .align_x(Alignment::Center)
-        .spacing(10)
-    }
-
-    fn start_view(&self) -> Container<'_, Message> {
-        container(
-            column![
-                text("Сапёр").size(30),
-                text_input("Ширина", &self.width)
-                    .on_input(Message::SetWidth)
-                    .width(150),
-                text_input("Высота", &self.height)
-                    .on_input(Message::SetHeight)
-                    .width(150),
-                text_input("Количество мин", &self.mines)
-                    .on_input(Message::SetMines)
-                    .width(150),
-                button("Играть!").on_press(Message::StartGame).width(150)
-            ]
-            .width(Length::Fill)
-            .spacing(10)
-            .align_x(Alignment::Center),
-        )
-        .align_y(Alignment::Center)
-        .height(Length::Fill)
-    }
-
-    fn game_cell(
-        coords: Coords,
-        cell: &MinesweeperCell,
-        game_over: bool,
-    ) -> MouseArea<'_, Message> {
-        mouse_area(
-            if game_over && cell.is_bomb {
-                button("💣").style(button::danger)
-            } else if cell.is_revealed {
-                if cell.mines_nearby == 0 {
-                    button("")
-                } else {
-                    button(text(cell.mines_nearby)).on_press(Message::Chord(coords))
-                }
-                .style(button::subtle)
-            } else if cell.is_flagged {
-                button("🚩")
-            } else {
-                button("").on_press(Message::Reveal(coords))
-            }
-            .height(30)
-            .width(30),
-        )
-        .on_right_press(Message::Flag(coords))
+impl Default for Game {
+    fn default() -> Self {
+        Self::StartScreen(start_screen::StartScreen::default())
     }
 }
